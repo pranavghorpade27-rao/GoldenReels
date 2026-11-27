@@ -134,13 +134,16 @@ Unity.exe -batchmode -quit -projectPath . `
 
 Output: `Builds/WebGL/index.html`
 
-A WebGL build must be served over HTTP; opening `index.html` via `file://` will not work due to browser security restrictions. For a local check:
+**Verified on 2026-11-27** with Unity `6000.6.11f1`: build result `Succeeded`, `0` errors, `10,257,063` bytes. A browser check confirmed the canvas loads with no console errors and that pressing `Space` produces a spin.
+
+A WebGL build must be served over HTTP; opening `index.html` via `file://` will not work due to browser security restrictions. Unity's compressed build also needs gzip response headers, so use the included helper instead of `python -m http.server`:
 
 ```powershell
-cd Builds/WebGL
-python -m http.server 8080
-# then open http://localhost:8080/
+python Tools/serve_webgl.py
+# then open http://127.0.0.1:8080/
 ```
+
+The helper serves `Builds/WebGL` with `Content-Encoding: gzip` and the correct MIME types for `.js.gz`, `.wasm.gz` and `.data.gz`.
 
 `Builds/` and `TestResults/` are ignored by Git.
 
