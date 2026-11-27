@@ -43,3 +43,8 @@ Thumbs.db
 # Crash reports
 sysinfo.txt
 crashlytics-build.properties
+
+# The published GitHub Pages build is intentionally tracked.
+!/Build/
+!/Build/WebGL/
+!/Build/WebGL/**

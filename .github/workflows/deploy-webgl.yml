@@ -1,0 +1,110 @@
+name: Deploy Golden Reels WebGL
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Build/WebGL/**"
+      - ".github/workflows/deploy-webgl.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: golden-reels-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Prepare WebGL site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify and decompress Unity WebGL build
+        run: |
+          set -euo pipefail
+
+          echo "Source WebGL build:"
+          find Build/WebGL -type f -printf '%P %s bytes\n' | sort
+
+          for f in \
+            Build/WebGL/index.html \
+            Build/WebGL/Build/WebGL.loader.js \
+            Build/WebGL/Build/WebGL.framework.js.gz \
+            Build/WebGL/Build/WebGL.wasm.gz \
+            Build/WebGL/Build/WebGL.data.gz
+          do
+            test -s "$f" || { echo "Missing or empty: $f"; exit 1; }
+          done
+
+          rm -rf site
+          mkdir -p site/Build site/TemplateData
+
+          cp Build/WebGL/index.html site/index.html
+          cp -R Build/WebGL/TemplateData/. site/TemplateData/
+          cp Build/WebGL/Build/WebGL.loader.js site/Build/WebGL.loader.js
+
+          # GitHub Pages does not set Content-Encoding for .gz files, so ship
+          # the same Unity payload uncompressed with normal web MIME types.
+          gzip -dc Build/WebGL/Build/WebGL.framework.js.gz > site/Build/WebGL.framework.js
+          gzip -dc Build/WebGL/Build/WebGL.wasm.gz > site/Build/WebGL.wasm
+          gzip -dc Build/WebGL/Build/WebGL.data.gz > site/Build/WebGL.data
+
+          touch site/.nojekyll
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          index = Path("site/index.html")
+          html = index.read_text()
+          replacements = {
+              'dataUrl: buildUrl + "/WebGL.data.gz"': 'dataUrl: buildUrl + "/WebGL.data"',
+              'frameworkUrl: buildUrl + "/WebGL.framework.js.gz"': 'frameworkUrl: buildUrl + "/WebGL.framework.js"',
+              'codeUrl: buildUrl + "/WebGL.wasm.gz"': 'codeUrl: buildUrl + "/WebGL.wasm"',
+          }
+          for old, new in replacements.items():
+              if old not in html:
+                  raise SystemExit(f"Missing expected Unity config entry: {old}")
+              html = html.replace(old, new)
+          if '.gz"' in html:
+              raise SystemExit("Unexpected compressed URL remains in index.html")
+          index.write_text(html)
+          PY
+
+          for f in \
+            site/Build/WebGL.loader.js \
+            site/Build/WebGL.framework.js \
+            site/Build/WebGL.wasm \
+            site/Build/WebGL.data
+          do
+            test -s "$f" || { echo "Missing or empty deploy file: $f"; exit 1; }
+          done
+
+          echo "Deployable site:"
+          find site -type f -printf '%P %s bytes\n' | sort
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
